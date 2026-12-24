@@ -87,6 +87,13 @@
   const resetCopyBtn = document.getElementById('reset-copy-btn');
   const copyTextBtn = document.getElementById('copy-text-btn');
   const saveBadge = document.getElementById('save-badge');
+  const downloadBtns = Array.from(document.querySelectorAll('[data-download-card]'));
+  const exportToast = document.getElementById('export-toast');
+  const artDesktopImg = document.querySelector('.art-desktop');
+  const artMobileImg = document.querySelector('.art-mobile');
+  const greetingCardEl = document.getElementById('greeting-card');
+  const inkDividerEl = document.querySelector('.ink-divider');
+  const inkDividerSvg = document.querySelector('.ink-divider svg');
   const presetBtns = Array.from(document.querySelectorAll('.preset-chip[data-preset]'));
   const fontBtns = Array.from(document.querySelectorAll('.font-btn[data-font]'));
   const sizeBtns = Array.from(document.querySelectorAll('.size-btn[data-size]'));
@@ -1003,6 +1010,611 @@
     setTimeout(() => {
       copyTextBtn.textContent = 'Copy';
     }, 1500);
+  });
+
+  // ============================================================
+  // High-Resolution PNG Card Export
+  // ============================================================
+
+  let toastTimer = null;
+  function showToast(message, isError = false) {
+    if (!exportToast) return;
+    exportToast.textContent = message;
+    exportToast.classList.toggle('is-error', isError);
+    exportToast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      exportToast.hidden = true;
+    }, isError ? 3800 : 2400);
+  }
+
+  function setDownloadButtonState(mode, label) {
+    const busy = mode === 'busy';
+    const saved = mode === 'saved';
+    downloadBtns.forEach((btn) => {
+      btn.disabled = busy;
+      btn.dataset.state = mode;
+      btn.classList.toggle('is-saved', saved);
+      const labelEl = btn.querySelector('[data-download-label]');
+      if (labelEl) labelEl.textContent = label;
+    });
+  }
+
+  function buildDownloadFilename() {
+    const raw = (state.copy.headline || 'christmas-card')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    const slug = raw || 'christmas-card';
+    return slug.endsWith('-card') ? `${slug}.png` : `${slug}-card.png`;
+  }
+
+  function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error(`Failed to load ${src}`));
+      img.src = src;
+    });
+  }
+
+  async function getActiveBackdropImage() {
+    const isPortraitMobile = window.matchMedia('(max-width: 720px) and (orientation: portrait)').matches;
+    const primaryEl = isPortraitMobile ? artMobileImg : artDesktopImg;
+    const fallbackSrc = isPortraitMobile ? 'assets/bg-mobile.jpg' : 'assets/bg-desktop.jpg';
+
+    if (primaryEl && primaryEl.complete && primaryEl.naturalWidth > 0) {
+      return primaryEl;
+    }
+
+    const candidates = [primaryEl?.currentSrc || primaryEl?.getAttribute('src'), fallbackSrc].filter(Boolean);
+    for (const src of candidates) {
+      try {
+        return await loadImageElement(src);
+      } catch {
+        // Try next candidate
+      }
+    }
+    return null;
+  }
+
+  function drawCoverImage(ctx, img, w, h) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return;
+    const scale = Math.max(w / iw, h / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const dx = (w - dw) * 0.5;
+    const dy = (h - dh) * 0.5;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  function drawPaperGrain(ctx, w, h) {
+    const tile = document.createElement('canvas');
+    tile.width = 22;
+    tile.height = 22;
+    const tctx = tile.getContext('2d');
+    if (!tctx) return;
+
+    const g1 = tctx.createRadialGradient(0, 0, 0, 0, 0, 0.9);
+    g1.addColorStop(0, 'rgba(96, 68, 42, 0.14)');
+    g1.addColorStop(1, 'rgba(96, 68, 42, 0)');
+    tctx.fillStyle = g1;
+    tctx.fillRect(0, 0, 22, 22);
+
+    const g2 = tctx.createRadialGradient(11, 11, 0, 11, 11, 0.9);
+    g2.addColorStop(0, 'rgba(130, 96, 62, 0.1)');
+    g2.addColorStop(1, 'rgba(130, 96, 62, 0)');
+    tctx.fillStyle = g2;
+    tctx.fillRect(0, 0, 22, 22);
+
+    const pattern = ctx.createPattern(tile, 'repeat');
+    if (!pattern) return;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
+  function drawAmbianceWash(ctx, w, h, ambiance) {
+    ctx.save();
+    if (ambiance === 'paper') {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const rx = Math.hypot(w * 0.5, h * 0.5);
+      const ry = Math.hypot(w * 0.5, h * 0.5);
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(rx, ry));
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      grad.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+      grad.addColorStop(1, 'rgba(24, 34, 30, 0.08)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      const cx = w * 0.5;
+      const cy = h * 0.48;
+      const rx = Math.max(1, Math.hypot(w * 0.5, h * 0.52) * (w / Math.max(w, h) * 0.65 + 0.35));
+      const ry = Math.max(1, h * 0.72);
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      if (ambiance === 'night') {
+        grad.addColorStop(0, 'rgba(16, 22, 32, 0.56)');
+        grad.addColorStop(0.58, 'rgba(10, 14, 24, 0.72)');
+        grad.addColorStop(1, 'rgba(6, 9, 16, 0.86)');
+      } else {
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
+        grad.addColorStop(0.62, 'rgba(20, 26, 32, 0.2)');
+        grad.addColorStop(1, 'rgba(12, 16, 24, 0.54)');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(-rx * 2, -rx * 2, rx * 4, rx * 4);
+    }
+    ctx.restore();
+  }
+
+  function getBackdropFilter(ambiance) {
+    if (ambiance === 'paper') return 'saturate(1.08) contrast(1.01) brightness(1.02)';
+    if (ambiance === 'night') return 'saturate(1.16) contrast(1.08) brightness(0.68)';
+    return 'saturate(1.06) contrast(1.02) brightness(0.95)';
+  }
+
+  function loadDividerImage(inkColor) {
+    return new Promise((resolve) => {
+      if (!inkDividerSvg) {
+        resolve(null);
+        return;
+      }
+      try {
+        const clone = inkDividerSvg.cloneNode(true);
+        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        clone.setAttribute('width', '520');
+        clone.setAttribute('height', '56');
+        const serialized = new XMLSerializer()
+          .serializeToString(clone)
+          .replace(/currentColor/g, inkColor);
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`;
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  function drawDividerFallback(ctx, cx, y, width, inkColor) {
+    const scale = width / 260;
+    ctx.save();
+    ctx.translate(cx - width / 2, y);
+    ctx.scale(scale, scale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.moveTo(12, 14);
+    ctx.quadraticCurveTo(60, 13.4, 108, 14);
+    ctx.moveTo(152, 14);
+    ctx.quadraticCurveTo(200, 12.8, 248, 14);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#3a6b48';
+    ctx.lineWidth = 1;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(130, 14);
+      ctx.bezierCurveTo(130 + dir * 6, 8, 130 + dir * 13, 8, 130 + dir * 16, 13);
+      ctx.bezierCurveTo(130 + dir * 13, 16, 130 + dir * 7, 18, 130, 14);
+      ctx.fill();
+      ctx.stroke();
+    }
+    const berries = [
+      [130, 14, 2.7, '#b72b2e'],
+      [127, 17.2, 2.1, '#c9383b'],
+      [133, 17.2, 2.1, '#a82428'],
+    ];
+    for (const [bx, by, br, fill] of berries) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function measureTrackedWidth(ctx, text, letterSpacing) {
+    if (!text) return 0;
+    const base = ctx.measureText(text).width;
+    if (!letterSpacing || text.length <= 1) return base;
+    return base + letterSpacing * (text.length - 1);
+  }
+
+  function drawTrackedLine(ctx, text, cx, cy, letterSpacing) {
+    if (!text) return;
+    if (!letterSpacing || text.length <= 1) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, cx, cy);
+      return;
+    }
+    const total = measureTrackedWidth(ctx, text, letterSpacing);
+    let x = cx - total / 2;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      ctx.fillText(ch, x, cy);
+      x += ctx.measureText(ch).width + letterSpacing;
+    }
+  }
+
+  function wrapTextLines(ctx, text, maxWidth, letterSpacing) {
+    const clean = (text || '').trim();
+    if (!clean) return [];
+    const words = clean.split(/\s+/);
+    const lines = [];
+    let current = '';
+
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (measureTrackedWidth(ctx, candidate, letterSpacing) <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        if (measureTrackedWidth(ctx, word, letterSpacing) <= maxWidth) {
+          current = word;
+        } else {
+          // Break extremely long unbroken strings
+          let chunk = '';
+          for (const ch of word) {
+            const next = chunk + ch;
+            if (chunk && measureTrackedWidth(ctx, next, letterSpacing) > maxWidth) {
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk = next;
+            }
+          }
+          current = chunk;
+        }
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+  }
+
+  function parseCssPx(value, fallback) {
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function buildCanvasFont(cs) {
+    const style = cs.fontStyle || 'normal';
+    const weight = cs.fontWeight || '400';
+    const size = cs.fontSize || '16px';
+    const family = cs.fontFamily || 'Georgia, serif';
+    return `${style} ${weight} ${size} ${family}`;
+  }
+
+  function drawShadowedLines(ctx, lines, cx, startY, lineHeight, letterSpacing, fillStyle, shadows) {
+    ctx.fillStyle = fillStyle;
+    const drawPass = (shadow) => {
+      ctx.save();
+      if (shadow) {
+        ctx.shadowOffsetX = shadow.x;
+        ctx.shadowOffsetY = shadow.y;
+        ctx.shadowBlur = shadow.blur;
+        ctx.shadowColor = shadow.color;
+      } else {
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+      }
+      for (let i = 0; i < lines.length; i++) {
+        drawTrackedLine(ctx, lines[i], cx, startY + (i + 0.5) * lineHeight, letterSpacing);
+      }
+      ctx.restore();
+    };
+
+    if (!shadows || shadows.length === 0) {
+      drawPass(null);
+      return;
+    }
+    for (const shadow of shadows) {
+      drawPass(shadow);
+    }
+  }
+
+  async function drawGreetingCard(ctx, w, h) {
+    if (!state.copy.showCopy) return;
+
+    const cardCs = getComputedStyle(greetingCardEl);
+    const padX = parseCssPx(cardCs.paddingLeft, 36);
+    const padY = parseCssPx(cardCs.paddingTop, 36);
+    const stageMaxW = w <= 820 ? w * 0.92 : Math.min(700, w * 0.84);
+    const stagePadX = Math.max(16, Math.min(40, w * 0.04));
+    const maxContentW = Math.max(180, stageMaxW - stagePadX * 2 - padX * 2);
+
+    const isNight = state.ambiance === 'night';
+    const isPaper = state.ambiance === 'paper';
+
+    const headlineShadows = isNight
+      ? [
+          { x: 0, y: 3, blur: 22, color: 'rgba(0, 0, 0, 0.68)' },
+          { x: 0, y: 0, blur: 22, color: 'rgba(255, 255, 255, 0.22)' },
+        ]
+      : state.copy.ink === 'white'
+        ? [{ x: 0, y: 2, blur: 16, color: 'rgba(10, 16, 22, 0.68)' }]
+        : isPaper
+          ? [{ x: 0, y: 1, blur: 10, color: 'rgba(255, 255, 255, 0.9)' }]
+          : [{ x: 0, y: 2, blur: 14, color: 'rgba(255, 255, 255, 0.85)' }];
+
+    const bodyShadows = isNight
+      ? [{ x: 0, y: 2, blur: 14, color: 'rgba(0, 0, 0, 0.62)' }]
+      : isPaper
+        ? [{ x: 0, y: 1, blur: 8, color: 'rgba(255, 255, 255, 0.82)' }]
+        : [{ x: 0, y: 1, blur: 10, color: 'rgba(255, 255, 255, 0.78)' }];
+
+    const blocks = [];
+
+    const specs = [
+      { key: 'eyebrow', el: copyEls.eyebrow, uppercase: true, shadows: bodyShadows },
+      { key: 'headline', el: copyEls.headline, uppercase: false, shadows: headlineShadows },
+      { key: 'divider' },
+      { key: 'message', el: copyEls.message, uppercase: false, shadows: bodyShadows },
+      { key: 'signature', el: copyEls.signature, uppercase: false, shadows: bodyShadows },
+    ];
+
+    const dividerCs = getComputedStyle(inkDividerEl);
+    const dividerColor = dividerCs.color || '#1e4b34';
+    const dividerW = Math.min(maxContentW, Math.max(150, Math.min(240, w * 0.34)));
+    const dividerH = dividerW * (28 / 260);
+    const dividerImg = await loadDividerImage(dividerColor);
+
+    for (const spec of specs) {
+      if (spec.key === 'divider') {
+        blocks.push({
+          type: 'divider',
+          w: dividerW,
+          h: dividerH,
+          mt: parseCssPx(dividerCs.marginTop, 10),
+          mb: parseCssPx(dividerCs.marginBottom, 14),
+          color: dividerColor,
+          img: dividerImg,
+        });
+        continue;
+      }
+
+      const rawText = (state.copy[spec.key] || '').trim();
+      if (!rawText) continue;
+
+      const cs = getComputedStyle(spec.el);
+      const font = buildCanvasFont(cs);
+      const fontSize = parseCssPx(cs.fontSize, 16);
+      const rawLineHeight = cs.lineHeight === 'normal' ? fontSize * 1.2 : parseCssPx(cs.lineHeight, fontSize * 1.2);
+      const letterSpacing = cs.letterSpacing === 'normal' ? 0 : parseCssPx(cs.letterSpacing, 0);
+      const text = spec.uppercase ? rawText.toUpperCase() : rawText;
+
+      ctx.save();
+      ctx.font = font;
+      const cssMaxW = cs.maxWidth && cs.maxWidth !== 'none' ? parseCssPx(cs.maxWidth, maxContentW) : maxContentW;
+      const wrapW = Math.min(maxContentW, cssMaxW);
+      const lines = wrapTextLines(ctx, text, wrapW, letterSpacing);
+      let widest = 0;
+      for (const line of lines) {
+        widest = Math.max(widest, measureTrackedWidth(ctx, line, letterSpacing));
+      }
+      ctx.restore();
+
+      blocks.push({
+        type: 'text',
+        font,
+        color: cs.color,
+        lineHeight: rawLineHeight,
+        letterSpacing,
+        lines,
+        w: widest,
+        h: lines.length * rawLineHeight,
+        mt: parseCssPx(cs.marginTop, 0),
+        mb: parseCssPx(cs.marginBottom, 0),
+        shadows: spec.shadows,
+      });
+    }
+
+    if (blocks.length === 0) return;
+
+    // Collapse adjacent margins like CSS block flow
+    let totalH = 0;
+    let maxBlockW = 0;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (i > 0) {
+        totalH += Math.max(blocks[i - 1].mb, b.mt);
+      }
+      totalH += b.h;
+      maxBlockW = Math.max(maxBlockW, b.w);
+    }
+
+    const cx = w * 0.5;
+    const cy = h * 0.49;
+
+    // Soft .card-halo radial backdrop matching CSS tokens
+    const haloRx = Math.max(120, maxBlockW * 0.5 + padX);
+    const haloRy = Math.max(90, totalH * 0.5 + padY);
+    const haloR = Math.max(haloRx, haloRy);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(haloRx / haloR, haloRy / haloR);
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, haloR);
+    if (isNight) {
+      halo.addColorStop(0, 'rgba(12, 16, 22, 0.42)');
+      halo.addColorStop(0.52, 'rgba(12, 16, 22, 0.2)');
+      halo.addColorStop(1, 'rgba(12, 16, 22, 0)');
+    } else if (isPaper) {
+      halo.addColorStop(0, 'rgba(255, 255, 255, 0.62)');
+      halo.addColorStop(0.52, 'rgba(255, 255, 255, 0.28)');
+      halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    } else {
+      halo.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+      halo.addColorStop(0.52, 'rgba(255, 255, 255, 0.4)');
+      halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    }
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Render all text and holly divider blocks centered
+    let cursorY = cy - totalH * 0.5;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (i > 0) {
+        cursorY += Math.max(blocks[i - 1].mb, b.mt);
+      }
+
+      if (b.type === 'divider') {
+        if (b.img) {
+          ctx.drawImage(b.img, cx - b.w * 0.5, cursorY, b.w, b.h);
+        } else {
+          drawDividerFallback(ctx, cx, cursorY, b.w, b.color);
+        }
+      } else {
+        ctx.save();
+        ctx.font = b.font;
+        drawShadowedLines(ctx, b.lines, cx, cursorY, b.lineHeight, b.letterSpacing, b.color, b.shadows);
+        ctx.restore();
+      }
+
+      cursorY += b.h;
+    }
+  }
+
+  async function renderCardToCanvas() {
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+
+    const w = state.width;
+    const h = state.height;
+    const maxDim = Math.max(w, h);
+    const preferredScale = Math.max(2, window.devicePixelRatio || 1);
+    const exportScale = Math.min(preferredScale, Math.max(1, 3200 / maxDim));
+
+    const out = document.createElement('canvas');
+    out.width = Math.round(w * exportScale);
+    out.height = Math.round(h * exportScale);
+    const ctx = out.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+    ctx.setTransform(exportScale, 0, 0, exportScale, 0, 0);
+
+    // Base warm paper fill
+    ctx.fillStyle = state.ambiance === 'night' ? '#0c1018' : '#efe5cf';
+    ctx.fillRect(0, 0, w, h);
+
+    // 1. Watercolor background artwork with ambiance CSS filter
+    const backdropImg = await getActiveBackdropImage();
+    if (backdropImg) {
+      ctx.save();
+      if ('filter' in ctx) {
+        ctx.filter = getBackdropFilter(state.ambiance);
+      }
+      drawCoverImage(ctx, backdropImg, w, h);
+      ctx.restore();
+    }
+
+    // 2. Subtle paper grain & ambiance wash
+    drawPaperGrain(ctx, w, h);
+    drawAmbianceWash(ctx, w, h, state.ambiance);
+
+    // 3. Live falling snowflakes layer
+    ctx.drawImage(snowCanvas, 0, 0, w, h);
+
+    // 4. Centered greeting text + halo + holly divider (always unshifted)
+    await drawGreetingCard(ctx, w, h);
+
+    // 5. Crisp vector-rendered string lights around all edges
+    drawWires(ctx);
+    for (const bulb of state.bulbs) {
+      const { color, brightness } = getBulbAppearance(bulb, state.time);
+      const calmBulb = { ...bulb, currentSwing: 0, flare: 0 };
+      drawBulb(ctx, calmBulb, color, brightness, state.ambiance);
+    }
+
+    return out;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async function canvasToPngBlob(canvas) {
+    if (canvas.toBlob) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (blob) return blob;
+    }
+    const dataUrl = canvas.toDataURL('image/png');
+    const res = await fetch(dataUrl);
+    return res.blob();
+  }
+
+  let exporting = false;
+  async function downloadCard() {
+    if (exporting) return;
+    exporting = true;
+    setDownloadButtonState('busy', 'Saving…');
+
+    try {
+      const canvas = await renderCardToCanvas();
+      const blob = await canvasToPngBlob(canvas);
+      const filename = buildDownloadFilename();
+      triggerBlobDownload(blob, filename);
+
+      setDownloadButtonState('saved', 'Saved!');
+      showToast(`Downloaded ${filename}`);
+      setTimeout(() => {
+        setDownloadButtonState('idle', 'Download');
+      }, 1800);
+    } catch (err) {
+      console.error('Christmas card export failed:', err);
+      const isSecurityErr = err && (err.name === 'SecurityError' || /tainted/i.test(String(err.message)));
+      showToast(
+        isSecurityErr
+          ? 'Please serve the page over HTTP/HTTPS to download.'
+          : 'Could not export card image. Please try again.',
+        true
+      );
+      setDownloadButtonState('idle', 'Retry');
+      setTimeout(() => {
+        setDownloadButtonState('idle', 'Download');
+      }, 2200);
+    } finally {
+      exporting = false;
+    }
+  }
+
+  downloadBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      downloadCard();
+    });
   });
 
   // Pointer interaction for swinging/flaring bulbs
