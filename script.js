@@ -76,6 +76,9 @@
   const iconPlay = playPauseBtn.querySelector('.icon-play');
   const speedSlider = document.getElementById('speed-slider');
   const speedReadout = document.getElementById('speed-readout');
+  const snowBtns = Array.from(document.querySelectorAll('.snow-btn[data-snow]'));
+  const musicToggleBtn = document.getElementById('music-toggle-btn');
+  const musicToggleLabel = document.getElementById('music-toggle-label');
   const zenHideBtn = document.getElementById('zen-hide-btn');
   const zenRestoreBtn = document.getElementById('zen-restore-btn');
 
@@ -83,11 +86,11 @@
   const editCopyBtn = document.getElementById('edit-copy-btn');
   const editorDrawer = document.getElementById('editor-drawer');
   const closeEditorBtn = document.getElementById('close-editor-btn');
-  const doneEditorBtn = document.getElementById('done-editor-btn');
   const resetCopyBtn = document.getElementById('reset-copy-btn');
   const copyTextBtn = document.getElementById('copy-text-btn');
   const saveBadge = document.getElementById('save-badge');
   const downloadBtns = Array.from(document.querySelectorAll('[data-download-card]'));
+  const shareBtns = Array.from(document.querySelectorAll('[data-share-card]'));
   const exportToast = document.getElementById('export-toast');
   const artDesktopImg = document.querySelector('.art-desktop');
   const artMobileImg = document.querySelector('.art-mobile');
@@ -125,7 +128,9 @@
   const state = {
     pattern: 'multicolor',
     ambiance: 'dusk',
+    snow: 'gentle',
     playing: true,
+    musicPlaying: false,
     speed: 1.0,
     time: 0,
     copy: { ...DEFAULT_COPY },
@@ -139,6 +144,7 @@
     snowflakes: [],
     pointer: { x: -9999, y: -9999, active: false },
     editing: false,
+    isSharedView: false,
   };
 
   // Safe localStorage persistence
@@ -149,6 +155,7 @@
       const saved = JSON.parse(raw);
       if (saved.pattern) state.pattern = saved.pattern;
       if (saved.ambiance) state.ambiance = saved.ambiance;
+      if (['off', 'gentle', 'flurry'].includes(saved.snow)) state.snow = saved.snow;
       if (typeof saved.speed === 'number') state.speed = saved.speed;
       if (saved.activePreset) state.activePreset = saved.activePreset;
       if (saved.copy && typeof saved.copy === 'object') {
@@ -177,6 +184,7 @@
         JSON.stringify({
           pattern: state.pattern,
           ambiance: state.ambiance,
+          snow: state.snow,
           speed: state.speed,
           activePreset: state.activePreset,
           copy: state.copy,
@@ -230,6 +238,13 @@
     ambianceBtns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.ambiance === state.ambiance);
     });
+    snowBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.snow === state.snow);
+    });
+    if (musicToggleBtn && musicToggleLabel) {
+      musicToggleBtn.setAttribute('aria-pressed', String(state.musicPlaying));
+      musicToggleLabel.textContent = state.musicPlaying ? 'Chime On' : 'Chime Off';
+    }
     speedSlider.value = String(state.speed);
     speedReadout.textContent = `${state.speed.toFixed(1)}×`;
     iconPause.hidden = !state.playing;
@@ -458,13 +473,19 @@
   }
 
   function buildSnowflakes() {
-    const count = Math.min(54, Math.max(22, Math.round((state.width * state.height) / 28000)));
+    if (state.snow === 'off') {
+      state.snowflakes = [];
+      return;
+    }
+    const baseCount = Math.min(54, Math.max(22, Math.round((state.width * state.height) / 28000)));
+    const count = state.snow === 'flurry' ? Math.round(baseCount * 2.1) : baseCount;
+    const speedMult = state.snow === 'flurry' ? 1.45 : 1;
     state.snowflakes = Array.from({ length: count }, (_, i) => ({
       x: Math.random() * state.width,
       y: Math.random() * state.height,
       r: 1.4 + seeded(i * 3.7) * 3.1,
-      vy: 14 + seeded(i * 5.1) * 26,
-      vx: -8 + seeded(i * 7.3) * 16,
+      vy: (14 + seeded(i * 5.1) * 26) * speedMult,
+      vx: (-8 + seeded(i * 7.3) * 16) * speedMult,
       driftPhase: seeded(i * 9.9) * Math.PI * 2,
       driftAmp: 12 + seeded(i * 2.1) * 18,
       rot: seeded(i * 4.4) * Math.PI * 2,
@@ -889,6 +910,17 @@
     zenRestoreBtn.hidden = true;
   });
 
+  snowBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.snow;
+      if (!['off', 'gentle', 'flurry'].includes(next)) return;
+      state.snow = next;
+      buildSnowflakes();
+      applyUI();
+      saveState();
+    });
+  });
+
   // ============================================================
   // Live Greeting Studio & Direct Inline Editing
   // ============================================================
@@ -898,12 +930,35 @@
   });
 
   closeEditorBtn.addEventListener('click', () => setEditorOpen(false));
-  doneEditorBtn.addEventListener('click', () => setEditorOpen(false));
 
   document.addEventListener('keydown', (e) => {
+    const tag = e.target && e.target.tagName;
+    const isTyping =
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      (e.target && e.target.isContentEditable);
+
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      downloadCard();
+      return;
+    }
+
     if (e.key === 'Escape') {
       if (!lightsPopover.hidden) setLightsPopoverOpen(false);
       else if (!editorDrawer.hidden) setEditorOpen(false);
+      else if (actionBarWrap.hidden) {
+        actionBarWrap.hidden = false;
+        zenRestoreBtn.hidden = true;
+      }
+      return;
+    }
+
+    if (e.code === 'Space' && !isTyping) {
+      e.preventDefault();
+      state.playing = !state.playing;
+      applyUI();
     }
   });
 
@@ -1617,7 +1672,235 @@
     });
   });
 
-  // Pointer interaction for swinging/flaring bulbs
+  // ============================================================
+  // Shareable Configured Card URLs
+  // ============================================================
+
+  function toBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64Url(b64) {
+    const padded = b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  function buildShareUrl() {
+    const payload = {
+      p: state.pattern,
+      a: state.ambiance,
+      s: Number(state.speed.toFixed(1)),
+      w: state.snow,
+      c: {
+        e: state.copy.eyebrow,
+        h: state.copy.headline,
+        m: state.copy.message,
+        g: state.copy.signature,
+        v: state.copy.showCopy ? 1 : 0,
+        f: state.copy.font,
+        z: state.copy.size,
+        i: state.copy.ink,
+      },
+    };
+    const encoded = toBase64Url(JSON.stringify(payload));
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = `c=${encoded}`;
+    return url.toString();
+  }
+
+  function loadFromUrl() {
+    try {
+      const hash = window.location.hash || '';
+      const search = new URLSearchParams(window.location.search);
+      let token = '';
+      if (hash.startsWith('#c=')) {
+        token = hash.slice(3);
+      } else if (search.has('c')) {
+        token = search.get('c') || '';
+      }
+      if (!token) return false;
+
+      const data = JSON.parse(fromBase64Url(token));
+      if (!data || typeof data !== 'object') return false;
+
+      if (['multicolor', 'classic', 'chase', 'wave', 'twinkle'].includes(data.p)) state.pattern = data.p;
+      if (['paper', 'dusk', 'night'].includes(data.a)) state.ambiance = data.a;
+      if (['off', 'gentle', 'flurry'].includes(data.w)) state.snow = data.w;
+      if (typeof data.s === 'number' && data.s >= 0.4 && data.s <= 2.4) state.speed = data.s;
+
+      if (data.c && typeof data.c === 'object') {
+        const c = data.c;
+        if (typeof c.e === 'string') state.copy.eyebrow = c.e.slice(0, fieldLimits.eyebrow);
+        if (typeof c.h === 'string') state.copy.headline = c.h.slice(0, fieldLimits.headline);
+        if (typeof c.m === 'string') state.copy.message = c.m.slice(0, fieldLimits.message);
+        if (typeof c.g === 'string') state.copy.signature = c.g.slice(0, fieldLimits.signature);
+        if (c.v === 0 || c.v === 1) state.copy.showCopy = Boolean(c.v);
+        if (['script', 'serif', 'italic'].includes(c.f)) state.copy.font = c.f;
+        if (['sm', 'md', 'lg'].includes(c.z)) state.copy.size = c.z;
+        if (['auto', 'crimson', 'pine', 'charcoal', 'navy', 'white'].includes(c.i)) state.copy.ink = c.i;
+        state.activePreset = '';
+      }
+      state.isSharedView = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function shareCard() {
+    const url = buildShareUrl();
+    const title = state.copy.headline || 'Merry Christmas';
+    const text = state.copy.message
+      ? `${title} — ${state.copy.message}`
+      : `${title} — Open your animated Christmas card`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        showToast('Card shared!');
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Share link copied to clipboard!');
+    } catch {
+      window.location.hash = new URL(url).hash;
+      showToast('Share link ready in address bar!');
+    }
+  }
+
+  shareBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      shareCard();
+    });
+  });
+
+  // ============================================================
+  // Gentle Web Audio Holiday Music-Box Chime (Off by Default)
+  // ============================================================
+
+  let audioCtx = null;
+  let chimeTimer = null;
+  let chimeStep = 0;
+
+  // "We Wish You a Merry Christmas" gentle celesta melody (MIDI note, duration in beats)
+  const CHIME_MELODY = [
+    [62, 1], [67, 1], [67, 0.5], [69, 0.5], [67, 0.5], [66, 0.5],
+    [64, 1], [64, 1], [64, 1],
+    [69, 1], [69, 0.5], [71, 0.5], [69, 0.5], [67, 0.5],
+    [66, 1], [62, 1], [62, 1],
+    [71, 1], [71, 0.5], [72, 0.5], [71, 0.5], [69, 0.5],
+    [67, 1], [64, 1], [62, 0.5], [62, 0.5],
+    [64, 1], [69, 1], [66, 1],
+    [67, 2.2],
+  ];
+
+  function midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  function playChimeNote(midi, durSec) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime;
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const filter = audioCtx.createBiquadFilter();
+    const gain = audioCtx.createGain();
+
+    const freq = midiToFreq(midi);
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 2, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.45, durSec * 1.45));
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc1.start(now);
+    osc2.start(now);
+    const stopAt = now + Math.max(0.5, durSec * 1.5);
+    osc1.stop(stopAt);
+    osc2.stop(stopAt);
+  }
+
+  function scheduleNextChime() {
+    if (!state.musicPlaying) return;
+    const [midi, beats] = CHIME_MELODY[chimeStep % CHIME_MELODY.length];
+    const beatSec = 0.44;
+    const durSec = beats * beatSec;
+    playChimeNote(midi, durSec);
+    chimeStep = (chimeStep + 1) % CHIME_MELODY.length;
+    chimeTimer = setTimeout(scheduleNextChime, durSec * 1000);
+  }
+
+  async function toggleMusic() {
+    if (state.musicPlaying) {
+      state.musicPlaying = false;
+      if (chimeTimer) clearTimeout(chimeTimer);
+      chimeTimer = null;
+      applyUI();
+      return;
+    }
+
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) {
+      showToast('Audio not supported in this browser.', true);
+      return;
+    }
+    if (!audioCtx) audioCtx = new AudioCtor();
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume();
+    }
+
+    state.musicPlaying = true;
+    chimeStep = 0;
+    applyUI();
+    scheduleNextChime();
+  }
+
+  if (musicToggleBtn) {
+    musicToggleBtn.addEventListener('click', () => {
+      toggleMusic();
+    });
+  }
+
+  // Pointer interaction for swinging/flaring bulbs + gentle tap ripple
+  function triggerBulbRipple(cx, cy) {
+    for (const bulb of state.bulbs) {
+      const dist = Math.hypot(bulb.x - cx, bulb.y - cy);
+      if (dist < 180) {
+        const strength = 1 - dist / 180;
+        const dir = cx > bulb.x ? -1 : 1;
+        bulb.angularVel += dir * strength * 3.4;
+        bulb.flare = Math.min(1, bulb.flare + strength * 0.95);
+      }
+    }
+  }
+
   window.addEventListener(
     'pointermove',
     (e) => {
@@ -1634,6 +1917,9 @@
       state.pointer.x = e.clientX;
       state.pointer.y = e.clientY;
       state.pointer.active = true;
+      if (!e.target.closest('button, input, textarea, [contenteditable="true"], .editor-drawer, .lights-popover')) {
+        triggerBulbRipple(e.clientX, e.clientY);
+      }
     },
     { passive: true }
   );
@@ -1653,8 +1939,12 @@
 
   // Boot
   loadState();
+  const openedShared = loadFromUrl();
   applyCopy();
   applyUI();
   resize();
+  if (openedShared) {
+    setTimeout(() => showToast('Viewing a shared Christmas card'), 450);
+  }
   requestAnimationFrame(frame);
 })();

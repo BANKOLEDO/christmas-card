@@ -587,6 +587,12 @@ html[data-font="italic"] .headline {
   background: var(--surface-subtle);
 }
 
+.mini-play-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 .pattern-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1323,26 +1329,26 @@ html[data-ambiance="night"] .save-badge {
 
 @media (max-width: 460px) {
   .action-pill {
-    padding: 0.28rem;
-    gap: 0.05rem;
-    max-width: calc(100vw - 1.6rem);
+    padding: 0.26rem;
+    gap: 0.04rem;
+    max-width: calc(100vw - 1.2rem);
   }
 
   .bar-btn {
-    padding: 0.46rem 0.6rem;
+    padding: 0.44rem 0.52rem;
     min-height: 34px;
-    font-size: 0.74rem;
-    gap: 0.28rem;
+    font-size: 0.73rem;
+    gap: 0.26rem;
   }
 
   .bar-sep {
     height: 16px;
-    margin: 0 0.04rem;
+    margin: 0 0.03rem;
   }
 
   .bar-icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
   }
 
   .drawer-footer {

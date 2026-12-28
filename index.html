@@ -135,6 +135,25 @@
 
         <div class="popover-section">
           <div class="popover-label-row">
+            <span class="popover-label">Snowfall</span>
+            <button type="button" class="mini-play-btn" id="music-toggle-btn" aria-pressed="false" aria-label="Play gentle holiday chime">
+              <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 14.5V5.5l8-1.8v9"/>
+                <circle cx="5.8" cy="14.8" r="2.2"/>
+                <circle cx="13.8" cy="13" r="2.2"/>
+              </svg>
+              <span id="music-toggle-label">Chime Off</span>
+            </button>
+          </div>
+          <div class="seg-track" role="group" aria-label="Snowfall amount">
+            <button type="button" class="seg-btn snow-btn" data-snow="off">Off</button>
+            <button type="button" class="seg-btn snow-btn active" data-snow="gentle">Gentle</button>
+            <button type="button" class="seg-btn snow-btn" data-snow="flurry">Flurry</button>
+          </div>
+        </div>
+
+        <div class="popover-section">
+          <div class="popover-label-row">
             <label for="speed-slider" class="popover-label">Speed</label>
             <span class="speed-readout" id="speed-readout">1.0×</span>
           </div>
@@ -200,6 +219,22 @@
         </button>
 
         <span class="bar-sep" aria-hidden="true"></span>
+
+        <button
+          type="button"
+          class="bar-icon-btn"
+          id="share-card-btn"
+          data-share-card
+          title="Share a link to your configured card"
+          aria-label="Share card link"
+        >
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="14.5" cy="4.5" r="2.2"/>
+            <circle cx="5.5" cy="10" r="2.2"/>
+            <circle cx="14.5" cy="15.5" r="2.2"/>
+            <path d="M7.5 11.1l5 3.3M12.5 5.6l-5 3.3"/>
+          </svg>
+        </button>
 
         <button
           type="button"
@@ -367,8 +402,8 @@
       <div class="drawer-footer">
         <button type="button" class="btn-ghost" id="reset-copy-btn">Reset</button>
         <div class="footer-right">
-          <button type="button" class="btn-secondary" id="copy-text-btn">Copy</button>
-          <button type="button" class="btn-secondary" id="done-editor-btn">Done</button>
+          <button type="button" class="btn-secondary" id="copy-text-btn" title="Copy greeting text">Copy</button>
+          <button type="button" class="btn-secondary" id="drawer-share-btn" data-share-card title="Share a link to your configured card">Share</button>
           <button
             type="button"
             class="btn-primary btn-download"
