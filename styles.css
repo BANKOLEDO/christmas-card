@@ -368,6 +368,50 @@ html[data-font="italic"] .headline {
   text-shadow: var(--text-shadow-body);
 }
 
+.wax-seal {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: clamp(0.85rem, 2vw, 1.2rem) auto 0;
+  filter: drop-shadow(0 4px 10px rgba(24, 14, 10, 0.24));
+  --seal-hi: #d44248;
+  --seal-mid: #a31c24;
+  --seal-lo: #6c1016;
+}
+
+.wax-seal[data-seal="pine"] {
+  --seal-hi: #3b7d57;
+  --seal-mid: #1e4b34;
+  --seal-lo: #102c1e;
+}
+
+.wax-seal[data-seal="gold"] {
+  --seal-hi: #ebd082;
+  --seal-mid: #b88a32;
+  --seal-lo: #755317;
+}
+
+.wax-seal svg {
+  display: block;
+}
+
+.wax-seal-monogram {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 248, 232, 0.92);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
 /* ============================================================
    Minimal Floating Action Bar & Lights Popover
    ============================================================ */
@@ -960,6 +1004,60 @@ html[data-ambiance="night"] .save-badge {
 .swatch-navy { background: #183657; }
 .swatch-white { background: #ffffff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.24); }
 
+.seg-four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.seal-btn,
+.ratio-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.38rem 0.24rem;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.seal-btn.active,
+.ratio-btn.active {
+  background: var(--surface-solid);
+  color: var(--ui-ink);
+  box-shadow: 0 2px 6px rgba(18, 12, 8, 0.14);
+}
+
+.seal-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.seal-monogram-input {
+  width: 68px;
+  padding: 0.24rem 0.48rem;
+  border-radius: 8px;
+  border: 1px solid var(--surface-border);
+  background: var(--input-bg);
+  color: var(--ui-ink);
+  font-family: var(--font-serif);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  outline: none;
+  transition: border-color 160ms ease;
+}
+
+.seal-monogram-input:focus {
+  border-color: var(--accent);
+}
+
 /* Toggle Switch */
 .switch-row {
   position: relative;
@@ -1384,5 +1482,19 @@ html[data-ambiance="night"] .save-badge {
   .lights-popover,
   [data-download-card][data-state="busy"] .dl-ico-busy {
     animation: none;
+  }
+}
+
+@media print {
+  .action-bar-wrap,
+  .zen-restore-btn,
+  .editor-drawer,
+  .export-toast {
+    display: none !important;
+  }
+
+  .scene.is-editing .greeting-stage {
+    transform: none !important;
+    max-width: min(700px, 84vw) !important;
   }
 }
