@@ -46,6 +46,8 @@
     font: 'script',
     size: 'md',
     ink: 'auto',
+    seal: 'none',
+    sealText: '',
   };
 
   // DOM References
@@ -97,10 +99,15 @@
   const greetingCardEl = document.getElementById('greeting-card');
   const inkDividerEl = document.querySelector('.ink-divider');
   const inkDividerSvg = document.querySelector('.ink-divider svg');
+  const waxSealEl = document.getElementById('wax-seal');
+  const waxSealMonogramEl = document.getElementById('wax-seal-monogram');
   const presetBtns = Array.from(document.querySelectorAll('.preset-chip[data-preset]'));
   const fontBtns = Array.from(document.querySelectorAll('.font-btn[data-font]'));
   const sizeBtns = Array.from(document.querySelectorAll('.size-btn[data-size]'));
   const swatchBtns = Array.from(document.querySelectorAll('.swatch-btn[data-ink]'));
+  const sealBtns = Array.from(document.querySelectorAll('.seal-btn[data-seal]'));
+  const ratioBtns = Array.from(document.querySelectorAll('.ratio-btn[data-ratio]'));
+  const inputSealText = document.getElementById('input-seal-text');
   const inputShowCopy = document.getElementById('input-show-copy');
 
   const fieldInputs = {
@@ -129,6 +136,7 @@
     pattern: 'multicolor',
     ambiance: 'dusk',
     snow: 'gentle',
+    exportRatio: 'auto',
     playing: true,
     musicPlaying: false,
     speed: 1.0,
@@ -156,6 +164,7 @@
       if (saved.pattern) state.pattern = saved.pattern;
       if (saved.ambiance) state.ambiance = saved.ambiance;
       if (['off', 'gentle', 'flurry'].includes(saved.snow)) state.snow = saved.snow;
+      if (['auto', '4:3', '1:1', '9:16'].includes(saved.exportRatio)) state.exportRatio = saved.exportRatio;
       if (typeof saved.speed === 'number') state.speed = saved.speed;
       if (saved.activePreset) state.activePreset = saved.activePreset;
       if (saved.copy && typeof saved.copy === 'object') {
@@ -185,6 +194,7 @@
           pattern: state.pattern,
           ambiance: state.ambiance,
           snow: state.snow,
+          exportRatio: state.exportRatio,
           speed: state.speed,
           activePreset: state.activePreset,
           copy: state.copy,
@@ -227,6 +237,18 @@
     swatchBtns.forEach((b) => b.classList.toggle('active', b.dataset.ink === state.copy.ink));
     presetBtns.forEach((b) => b.classList.toggle('active', b.dataset.preset === state.activePreset));
 
+    const sealStyle = state.copy.seal || 'none';
+    const sealText = (state.copy.sealText || '').trim().toUpperCase().slice(0, 2);
+    if (waxSealEl && waxSealMonogramEl) {
+      waxSealEl.hidden = sealStyle === 'none';
+      waxSealEl.setAttribute('data-seal', sealStyle);
+      waxSealMonogramEl.textContent = sealText || '✦';
+    }
+    sealBtns.forEach((b) => b.classList.toggle('active', b.dataset.seal === sealStyle));
+    if (inputSealText && document.activeElement !== inputSealText) {
+      inputSealText.value = state.copy.sealText || '';
+    }
+
     updateCharCounts();
   }
 
@@ -240,6 +262,9 @@
     });
     snowBtns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.snow === state.snow);
+    });
+    ratioBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ratio === state.exportRatio);
     });
     if (musicToggleBtn && musicToggleLabel) {
       musicToggleBtn.setAttribute('aria-pressed', String(state.musicPlaying));
@@ -378,10 +403,8 @@
     return { color, brightness };
   }
 
-  // Build festooned string lights around all 4 edges (preserved untouched)
-  function buildLightsGeometry() {
-    const w = state.width;
-    const h = state.height;
+  // Build festooned string lights around all 4 edges
+  function computeLightsGeometry(w, h) {
     const isMobile = w < 700;
 
     const edgeInset = isMobile ? 6 : 10;
@@ -467,9 +490,14 @@
     addEdge(w - edgeInset, h - edgeInset - 2, edgeInset, h - edgeInset - 2, 0, -1, topSwags, sagBottom, 'bottom');
     addEdge(edgeInset + 2, h - edgeInset - 4, edgeInset + 2, edgeInset + 4, 1, 0, sideSwags, sagSide, 'left');
 
-    state.bulbs = bulbs;
-    state.wirePaths = wirePaths;
-    state.clips = clips;
+    return { bulbs, wirePaths, clips };
+  }
+
+  function buildLightsGeometry() {
+    const geom = computeLightsGeometry(state.width, state.height);
+    state.bulbs = geom.bulbs;
+    state.wirePaths = geom.wirePaths;
+    state.clips = geom.clips;
   }
 
   function buildSnowflakes() {
@@ -514,13 +542,13 @@
     buildSnowflakes();
   }
 
-  function drawWires(ctx) {
+  function drawWires(ctx, wirePaths = state.wirePaths, clips = state.clips) {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     ctx.beginPath();
-    for (const seg of state.wirePaths) {
+    for (const seg of wirePaths) {
       ctx.moveTo(seg.ax, seg.ay + 3.2);
       ctx.quadraticCurveTo(seg.cx, seg.cy + 3.2, seg.bx, seg.by + 3.2);
     }
@@ -529,7 +557,7 @@
     ctx.stroke();
 
     ctx.beginPath();
-    for (const seg of state.wirePaths) {
+    for (const seg of wirePaths) {
       ctx.moveTo(seg.ax, seg.ay);
       ctx.quadraticCurveTo(seg.cx, seg.cy, seg.bx, seg.by);
     }
@@ -538,7 +566,7 @@
     ctx.stroke();
 
     ctx.beginPath();
-    for (const seg of state.wirePaths) {
+    for (const seg of wirePaths) {
       ctx.moveTo(seg.ax, seg.ay);
       ctx.quadraticCurveTo(seg.cx, seg.cy, seg.bx, seg.by);
     }
@@ -554,7 +582,7 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    for (const clip of state.clips) {
+    for (const clip of clips) {
       ctx.fillStyle = '#243528';
       ctx.beginPath();
       ctx.arc(clip.x, clip.y, 4.1, 0, Math.PI * 2);
@@ -1039,6 +1067,33 @@
     });
   });
 
+  sealBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.copy.seal = btn.dataset.seal;
+      applyCopy();
+      saveState();
+    });
+  });
+
+  if (inputSealText) {
+    inputSealText.addEventListener('input', (e) => {
+      state.copy.sealText = e.target.value.toUpperCase().slice(0, 2);
+      if (state.copy.seal === 'none' && state.copy.sealText.trim()) {
+        state.copy.seal = 'crimson';
+      }
+      applyCopy();
+      saveState();
+    });
+  }
+
+  ratioBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.exportRatio = btn.dataset.ratio;
+      applyUI();
+      saveState();
+    });
+  });
+
   inputShowCopy.addEventListener('change', (e) => {
     state.copy.showCopy = e.target.checked;
     applyCopy();
@@ -1117,10 +1172,13 @@
     });
   }
 
-  async function getActiveBackdropImage() {
-    const isPortraitMobile = window.matchMedia('(max-width: 720px) and (orientation: portrait)').matches;
-    const primaryEl = isPortraitMobile ? artMobileImg : artDesktopImg;
-    const fallbackSrc = isPortraitMobile ? 'assets/bg-mobile.jpg' : 'assets/bg-desktop.jpg';
+  async function getActiveBackdropImage(isPortrait = null) {
+    const usePortrait =
+      typeof isPortrait === 'boolean'
+        ? isPortrait
+        : window.matchMedia('(max-width: 720px) and (orientation: portrait)').matches;
+    const primaryEl = usePortrait ? artMobileImg : artDesktopImg;
+    const fallbackSrc = usePortrait ? 'assets/bg-mobile.jpg' : 'assets/bg-desktop.jpg';
 
     if (primaryEl && primaryEl.complete && primaryEl.naturalWidth > 0) {
       return primaryEl;
@@ -1486,7 +1544,12 @@
       });
     }
 
-    if (blocks.length === 0) return;
+    const sealStyle = state.copy.seal || 'none';
+    const hasSeal = sealStyle !== 'none';
+    const sealSize = 52;
+    const sealMarginTop = Math.round(Math.max(14, Math.min(20, w * 0.02)));
+
+    if (blocks.length === 0 && !hasSeal) return;
 
     // Collapse adjacent margins like CSS block flow
     let totalH = 0;
@@ -1498,6 +1561,11 @@
       }
       totalH += b.h;
       maxBlockW = Math.max(maxBlockW, b.w);
+    }
+    if (hasSeal) {
+      if (blocks.length > 0) totalH += sealMarginTop;
+      totalH += sealSize;
+      maxBlockW = Math.max(maxBlockW, sealSize);
     }
 
     const cx = w * 0.5;
@@ -1553,6 +1621,95 @@
 
       cursorY += b.h;
     }
+
+    if (hasSeal) {
+      if (blocks.length > 0) cursorY += sealMarginTop;
+      drawWaxSeal(ctx, cx, cursorY + sealSize * 0.5, sealSize, sealStyle, state.copy.sealText || '');
+    }
+  }
+
+  function drawWaxSeal(ctx, cx, cy, size, style, rawText) {
+    const palette =
+      style === 'pine'
+        ? { hi: '#3b7d57', mid: '#1e4b34', lo: '#102c1e' }
+        : style === 'gold'
+          ? { hi: '#ebd082', mid: '#b88a32', lo: '#755317' }
+          : { hi: '#d44248', mid: '#a31c24', lo: '#6c1016' };
+
+    const r = size * 0.46;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 4;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = 'rgba(24, 14, 10, 0.28)';
+
+    // Organic scalloped wax perimeter
+    ctx.beginPath();
+    const lobes = 14;
+    for (let i = 0; i <= 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const wobble = 1 + 0.045 * Math.sin(a * lobes) + 0.025 * Math.cos(a * 5);
+      const px = Math.cos(a) * r * wobble;
+      const py = Math.sin(a) * r * wobble;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(-r * 0.28, -r * 0.3, r * 0.1, 0, 0, r * 1.1);
+    grad.addColorStop(0, palette.hi);
+    grad.addColorStop(0.6, palette.mid);
+    grad.addColorStop(1, palette.lo);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Inner stamped ring
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.64, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Monogram or star emblem
+    const text = (rawText || '').trim().toUpperCase().slice(0, 2) || '✦';
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.92)';
+    ctx.font = `700 ${Math.round(size * 0.28)}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-serif') || 'Georgia, serif'}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowOffsetY = 1;
+    ctx.shadowBlur = 2;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillText(text, 0, 1);
+    ctx.restore();
+  }
+
+  function getExportDimensions() {
+    switch (state.exportRatio) {
+      case '4:3':
+        return { w: 1200, h: 900, isPortrait: false };
+      case '1:1':
+        return { w: 1000, h: 1000, isPortrait: false };
+      case '9:16':
+        return { w: 640, h: 1138, isPortrait: true };
+      default:
+        return {
+          w: state.width,
+          h: state.height,
+          isPortrait: window.matchMedia('(max-width: 720px) and (orientation: portrait)').matches,
+        };
+    }
   }
 
   async function renderCardToCanvas() {
@@ -1560,8 +1717,7 @@
       await document.fonts.ready;
     }
 
-    const w = state.width;
-    const h = state.height;
+    const { w, h, isPortrait } = getExportDimensions();
     const maxDim = Math.max(w, h);
     const preferredScale = Math.max(2, window.devicePixelRatio || 1);
     const exportScale = Math.min(preferredScale, Math.max(1, 3200 / maxDim));
@@ -1579,7 +1735,7 @@
     ctx.fillRect(0, 0, w, h);
 
     // 1. Watercolor background artwork with ambiance CSS filter
-    const backdropImg = await getActiveBackdropImage();
+    const backdropImg = await getActiveBackdropImage(isPortrait);
     if (backdropImg) {
       ctx.save();
       if ('filter' in ctx) {
@@ -1593,15 +1749,22 @@
     drawPaperGrain(ctx, w, h);
     drawAmbianceWash(ctx, w, h, state.ambiance);
 
-    // 3. Live falling snowflakes layer
-    ctx.drawImage(snowCanvas, 0, 0, w, h);
+    // 3. Snowflakes layer (cover-scaled if exporting a custom aspect ratio)
+    if (state.snow !== 'off') {
+      drawCoverImage(ctx, snowCanvas, w, h);
+    }
 
-    // 4. Centered greeting text + halo + holly divider (always unshifted)
+    // 4. Centered greeting text + halo + holly divider + wax seal (always unshifted)
     await drawGreetingCard(ctx, w, h);
 
     // 5. Crisp vector-rendered string lights around all edges
-    drawWires(ctx);
-    for (const bulb of state.bulbs) {
+    const customGeom = state.exportRatio === 'auto' ? null : computeLightsGeometry(w, h);
+    const wirePaths = customGeom ? customGeom.wirePaths : state.wirePaths;
+    const clips = customGeom ? customGeom.clips : state.clips;
+    const bulbs = customGeom ? customGeom.bulbs : state.bulbs;
+
+    drawWires(ctx, wirePaths, clips);
+    for (const bulb of bulbs) {
       const { color, brightness } = getBulbAppearance(bulb, state.time);
       const calmBulb = { ...bulb, currentSwing: 0, flare: 0 };
       drawBulb(ctx, calmBulb, color, brightness, state.ambiance);
@@ -1710,6 +1873,8 @@
         f: state.copy.font,
         z: state.copy.size,
         i: state.copy.ink,
+        l: state.copy.seal || 'none',
+        t: state.copy.sealText || '',
       },
     };
     const encoded = toBase64Url(JSON.stringify(payload));
@@ -1749,6 +1914,8 @@
         if (['script', 'serif', 'italic'].includes(c.f)) state.copy.font = c.f;
         if (['sm', 'md', 'lg'].includes(c.z)) state.copy.size = c.z;
         if (['auto', 'crimson', 'pine', 'charcoal', 'navy', 'white'].includes(c.i)) state.copy.ink = c.i;
+        if (['none', 'crimson', 'pine', 'gold'].includes(c.l)) state.copy.seal = c.l;
+        if (typeof c.t === 'string') state.copy.sealText = c.t.toUpperCase().slice(0, 2);
         state.activePreset = '';
       }
       state.isSharedView = true;
